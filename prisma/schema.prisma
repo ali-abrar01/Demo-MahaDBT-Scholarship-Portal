@@ -1,0 +1,313 @@
+// MahaDBT-style scholarship portal - DEMO backend
+// Mock data only. No real Aadhaar / DBT / banking / government integration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CITIZEN
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum Category {
+  OPEN
+  OBC
+  SC
+  ST
+  VJNT
+  SBC
+  EWS
+  MINORITY
+}
+
+enum Religion {
+  HINDU
+  MUSLIM
+  CHRISTIAN
+  SIKH
+  BUDDHIST
+  JAIN
+  PARSI
+  OTHER
+}
+
+enum ApplicationType {
+  FRESH
+  RENEWAL
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_SCRUTINY
+  INSTITUTE_VERIFICATION
+  DEPARTMENT_VERIFICATION
+  APPROVED
+  REJECTED
+  PAYMENT_PENDING
+  PAID
+}
+
+enum DocumentType {
+  PHOTO
+  SIGNATURE
+  AADHAAR_DEMO
+  DOMICILE_CERTIFICATE
+  CASTE_CERTIFICATE
+  INCOME_CERTIFICATE
+  MARKSHEET_PREVIOUS
+  BONAFIDE_CERTIFICATE
+  FEE_RECEIPT
+  BANK_PASSBOOK_DEMO
+  OTHER
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum GrievanceStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum NotificationType {
+  APPLICATION_SUBMITTED
+  STATUS_CHANGED
+  APPLICATION_APPROVED
+  APPLICATION_REJECTED
+  GRIEVANCE_UPDATED
+  GENERAL
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  mobile       String   @unique
+  passwordHash String
+  fullName     String
+  role         Role     @default(CITIZEN)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile       ApplicantProfile?
+  applications  Application[]
+  grievances    Grievance[]
+  notifications Notification[]
+  statusChanges ApplicationStatusHistory[] @relation("StatusChangedBy")
+
+  @@index([role])
+}
+
+model ApplicantProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // personal details
+  firstName  String
+  middleName String?
+  lastName   String
+  dateOfBirth DateTime
+  gender     Gender
+  fatherName String?
+  motherName String?
+
+  // address
+  addressLine String?
+  district    String?
+  taluka      String?
+  village     String?
+  pincode     String?
+  state       String  @default("Maharashtra")
+
+  // social / economic
+  category            Category
+  religion            Religion @default(HINDU)
+  annualFamilyIncome  Int      @default(0)
+  isMaharashtraDomicile Boolean @default(false)
+  isDisabled          Boolean  @default(false)
+
+  // education
+  instituteName    String?
+  instituteDistrict String?
+  courseName       String?
+  courseYear       Int?
+  admissionYear    Int?
+  previousPercentage Float?
+  hostelResident   Boolean @default(false)
+
+  // demo bank details (fake)
+  bankName          String?
+  bankAccountNumber String?
+  bankIfsc          String?
+
+  profileCompleteness Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([category])
+  @@index([district])
+}
+
+model Scheme {
+  id           String  @id @default(uuid())
+  code         String  @unique
+  name         String
+  department   String
+  description  String
+  eligibilityCriteria String
+
+  // deterministic eligibility rules
+  incomeLimit       Int
+  categories        Category[]
+  minPercentage     Float?
+  genderRestriction Gender?
+  requiresDomicile  Boolean @default(true)
+  requiresDisability Boolean @default(false)
+  minCourseYear     Int?
+  maxCourseYear     Int?
+
+  requiredDocuments DocumentType[]
+  benefitAmount     Int
+  academicYear      String
+  isActive          Boolean @default(true)
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([department])
+  @@index([isActive])
+}
+
+model Application {
+  id            String @id @default(uuid())
+  applicationNo String @unique
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  schemeId String
+  scheme   Scheme @relation(fields: [schemeId], references: [id])
+
+  academicYear String
+  type         ApplicationType   @default(FRESH)
+  status       ApplicationStatus @default(DRAFT)
+
+  // snapshot of applicant data at application time (demo)
+  instituteName String?
+  courseName    String?
+  courseYear    Int?
+  requestedAmount Int?
+
+  remarks       String?
+  rejectionReason String?
+  submittedAt   DateTime?
+  approvedAt    DateTime?
+  paidAt        DateTime?
+  disbursedAmount Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  statusHistory ApplicationStatusHistory[]
+  documents     Document[]
+
+  @@unique([userId, schemeId, academicYear])
+  @@index([status])
+  @@index([userId])
+}
+
+model ApplicationStatusHistory {
+  id            String @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  fromStatus ApplicationStatus?
+  toStatus   ApplicationStatus
+  remarks    String?
+
+  changedById String?
+  changedBy   User?   @relation("StatusChangedBy", fields: [changedById], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([applicationId])
+}
+
+model Document {
+  id            String @id @default(uuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  type         DocumentType
+  fileName     String
+  filePath     String
+  mimeType     String  @default("application/pdf")
+  sizeInBytes  Int     @default(0)
+
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationRemarks String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([applicationId])
+}
+
+model Grievance {
+  id          String @id @default(uuid())
+  ticketNo    String @unique
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  applicationNo String?
+  category      String
+  subject       String
+  description   String
+
+  status   GrievanceStatus @default(OPEN)
+  response String?
+  respondedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Notification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type    NotificationType @default(GENERAL)
+  title   String
+  message String
+  isRead  Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
